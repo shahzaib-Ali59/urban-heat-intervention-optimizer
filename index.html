@@ -1,0 +1,495 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Urban Heat Intervention Optimizer — Phoenix, AZ</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Source+Serif+4:wght@500;600;700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+<style>
+  :root {
+    /* Warm, calm civic-dashboard palette — paper background, sage/teal for
+       cooling & positive signal, muted amber for priority (never alarm-red). */
+    --ground: #F6F3EC;
+    --ground-raised: #FFFFFF;
+    --ground-card: #F0ECE2;
+    --hairline: #E0DACB;
+    --text-hi: #2B2A24;
+    --text-mid: #6C6858;
+    --text-low: #9A947F;
+    --priority: #B0743F;
+    --priority-dim: #B0743F1A;
+    --cool: #3F7A68;
+    --cool-dim: #3F7A681A;
+    --accent: #2E5C66;
+    --accent-dim: #2E5C661A;
+    --shadow: 0 1px 2px rgba(43,42,36,0.04), 0 4px 14px rgba(43,42,36,0.05);
+  }
+  * { box-sizing: border-box; }
+  html, body {
+    margin: 0; padding: 0;
+    background: var(--ground);
+    color: var(--text-hi);
+    font-family: 'Inter', sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  .mono { font-family: 'IBM Plex Mono', monospace; }
+  .display { font-family: 'Source Serif 4', serif; }
+
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 0 28px 80px; }
+
+  /* ---------- Header ---------- */
+  header {
+    border-bottom: 1px solid var(--hairline);
+    padding: 36px 0 28px;
+    margin-bottom: 32px;
+  }
+  .eyebrow {
+    font-family: 'Inter', sans-serif;
+    font-weight: 600;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--accent);
+    margin-bottom: 10px;
+  }
+  h1 {
+    font-family: 'Source Serif 4', serif;
+    font-weight: 600;
+    font-size: clamp(26px, 3.6vw, 38px);
+    line-height: 1.15;
+    margin: 0 0 12px;
+    letter-spacing: -0.005em;
+    color: var(--text-hi);
+  }
+  .sub {
+    color: var(--text-mid);
+    font-size: 15px;
+    max-width: 640px;
+    line-height: 1.55;
+  }
+  .stat-row {
+    display: flex; gap: 28px; margin-top: 22px; flex-wrap: wrap;
+  }
+  .stat {
+    border-left: 2px solid var(--hairline);
+    padding-left: 12px;
+  }
+  .stat .n { font-family: 'IBM Plex Mono', monospace; font-size: 19px; font-weight: 600; color: var(--accent); }
+  .stat .l { font-size: 11px; color: var(--text-low); text-transform: uppercase; letter-spacing: 0.06em; margin-top: 2px; }
+
+  /* ---------- Controls ---------- */
+  .control-panel {
+    background: var(--ground-raised);
+    border: 1px solid var(--hairline);
+    border-radius: 14px;
+    padding: 26px 28px;
+    margin-bottom: 24px;
+    box-shadow: var(--shadow);
+  }
+  .control-panel-top {
+    display: flex; justify-content: space-between; align-items: baseline; gap: 20px; flex-wrap: wrap;
+  }
+  .budget-label { font-size: 13px; color: var(--text-mid); text-transform: uppercase; letter-spacing: 0.06em; }
+  .budget-value { font-family: 'IBM Plex Mono', monospace; font-size: 28px; font-weight: 600; color: var(--text-hi); }
+  input[type=range] {
+    width: 100%; margin-top: 16px; -webkit-appearance: none; height: 6px;
+    background: var(--hairline); border-radius: 3px; outline: none;
+  }
+  input[type=range]::-webkit-slider-thumb {
+    -webkit-appearance: none; width: 18px; height: 18px; border-radius: 50%;
+    background: var(--accent); cursor: pointer; border: 3px solid var(--ground-raised);
+    box-shadow: 0 0 0 1px var(--accent);
+  }
+  .ledger {
+    display: flex; height: 10px; border-radius: 5px; overflow: hidden; margin-top: 20px;
+    background: var(--ground-card);
+  }
+  .ledger-seg { height: 100%; }
+  .ledger-legend { display: flex; gap: 18px; margin-top: 10px; font-size: 12px; color: var(--text-mid); flex-wrap: wrap; }
+  .ledger-legend span { display: inline-flex; align-items: center; gap: 6px; }
+  .swatch { width: 9px; height: 9px; border-radius: 2px; display: inline-block; }
+
+  /* ---------- Comparison ---------- */
+  .compare-grid {
+    display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 14px;
+  }
+  .map-section {
+    background: var(--ground-raised); border: 1px solid var(--hairline); border-radius: 14px;
+    padding: 20px 22px 22px; margin-bottom: 24px; box-shadow: var(--shadow);
+  }
+  .map-section-top { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 14px; flex-wrap: wrap; gap: 10px; }
+  .map-title { font-family: 'Source Serif 4', serif; font-size: 16px; font-weight: 600; color: var(--text-hi); }
+  .map-desc { font-size: 12.5px; color: var(--text-mid); }
+  #mapCanvas { height: 420px; border-radius: 10px; overflow: hidden; border: 1px solid var(--hairline); }
+  .map-legend { display: flex; gap: 20px; margin-top: 12px; font-size: 12px; color: var(--text-mid); flex-wrap: wrap; align-items: center; }
+  .map-legend .scale { display: flex; align-items: center; gap: 8px; }
+  .map-legend .scale-bar { width: 90px; height: 8px; border-radius: 4px; background: linear-gradient(90deg, #3F7A68, #F3EAD8 50%, #B0743F); }
+  .map-legend .ring-sample { width: 12px; height: 12px; border-radius: 50%; border: 2.5px solid var(--accent); background: transparent; display: inline-block; }
+  .leaflet-popup-content-wrapper { background: var(--ground-raised); color: var(--text-hi); border-radius: 8px; }
+  .leaflet-popup-tip { background: var(--ground-raised); }
+  .map-popup { font-family: 'Inter', sans-serif; font-size: 12.5px; line-height: 1.6; min-width: 170px; }
+  .map-popup .mp-name { font-family: 'Source Serif 4', serif; font-weight: 600; font-size: 14px; margin-bottom: 4px; }
+  .map-popup .mp-row { display: flex; justify-content: space-between; color: var(--text-mid); }
+  .map-popup .mp-row b { color: var(--text-hi); font-family: 'IBM Plex Mono', monospace; }
+  @media (max-width: 760px) { .compare-grid { grid-template-columns: 1fr; } }
+  .compare-card {
+    background: var(--ground-raised); border: 1px solid var(--hairline); border-radius: 14px; padding: 24px 26px;
+    box-shadow: var(--shadow);
+  }
+  .compare-card.ai { border-color: #3F7A6855; }
+  .compare-tag {
+    font-family: 'Inter', sans-serif; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em;
+    padding: 3px 9px; border-radius: 20px; display: inline-block; margin-bottom: 14px;
+  }
+  .compare-tag.naive { background: var(--priority-dim); color: var(--priority); }
+  .compare-tag.ai { background: var(--cool-dim); color: var(--cool); }
+  .compare-title { font-family: 'Source Serif 4', serif; font-size: 17px; font-weight: 600; margin-bottom: 4px; }
+  .compare-desc { font-size: 13px; color: var(--text-mid); margin-bottom: 18px; line-height: 1.5; }
+  .big-metric { display: flex; align-items: baseline; gap: 8px; }
+  .big-metric .n { font-family: 'IBM Plex Mono', monospace; font-size: 32px; font-weight: 600; }
+  .big-metric .u { font-size: 13px; color: var(--text-mid); }
+  .compare-sub-metrics { display: flex; gap: 24px; margin-top: 14px; font-size: 12px; color: var(--text-mid); }
+
+  .insight-callout {
+    background: var(--accent-dim);
+    border: 1px solid #2E5C6633;
+    border-radius: 14px; padding: 18px 22px; margin-bottom: 32px; font-size: 13.5px;
+    line-height: 1.6; color: var(--text-mid);
+  }
+  .insight-callout b { color: var(--text-hi); }
+  .insight-callout .improvement { color: var(--accent); font-family: 'IBM Plex Mono', monospace; font-weight: 600; }
+
+  /* ---------- Location list ---------- */
+  .section-title {
+    font-family: 'Source Serif 4', serif; font-size: 20px; font-weight: 600; margin: 40px 0 6px;
+  }
+  .section-sub { color: var(--text-mid); font-size: 13px; margin-bottom: 18px; }
+
+  .loc-list { display: flex; flex-direction: column; gap: 8px; }
+  .loc-card {
+    background: var(--ground-raised); border: 1px solid var(--hairline); border-radius: 10px;
+    padding: 15px 20px; cursor: pointer; transition: box-shadow 0.15s, border-color 0.15s;
+    box-shadow: 0 1px 2px rgba(43,42,36,0.03);
+  }
+  .loc-card:hover { border-color: var(--accent); box-shadow: var(--shadow); }
+  .loc-card-top { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
+  .loc-name { font-weight: 600; font-size: 14.5px; color: var(--text-hi); }
+  .loc-rank { font-family: 'IBM Plex Mono', monospace; color: var(--text-low); font-size: 12px; margin-right: 10px; }
+  .loc-meta { display: flex; gap: 16px; align-items: center; font-size: 12px; color: var(--text-mid); }
+  .loc-meta .tag {
+    font-family: 'Inter', sans-serif; font-weight: 500; font-size: 10.5px; text-transform: uppercase;
+    padding: 3px 8px; border-radius: 20px; background: var(--ground-card); color: var(--text-mid);
+  }
+  .loc-detail {
+    display: none; margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--hairline);
+    font-size: 13px; color: var(--text-mid); line-height: 1.7;
+  }
+  .loc-card.open .loc-detail { display: block; }
+  .loc-card.open { border-color: var(--accent); box-shadow: var(--shadow); }
+  .detail-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px 20px; margin-top: 6px; }
+  .detail-item .k { color: var(--text-low); font-size: 11px; text-transform: uppercase; letter-spacing: 0.04em; }
+  .detail-item .v { color: var(--text-hi); font-family: 'IBM Plex Mono', monospace; font-size: 14px; margin-top: 2px; }
+  .provenance-badge {
+    font-family: 'Inter', sans-serif; font-weight: 600; font-size: 10px; text-transform: uppercase;
+    padding: 2px 7px; border-radius: 20px; margin-left: 6px;
+  }
+  .provenance-badge.modeled { background: var(--cool-dim); color: var(--cool); }
+  .provenance-badge.assumed { background: var(--priority-dim); color: var(--priority); }
+  .provenance-badge.observed { background: var(--accent-dim); color: var(--accent); }
+
+  /* ---------- Methodology footer ---------- */
+  .methodology {
+    margin-top: 56px; border-top: 1px solid var(--hairline); padding-top: 24px;
+  }
+  .methodology summary {
+    cursor: pointer; font-family: 'Source Serif 4', serif; font-weight: 600; font-size: 15px;
+    color: var(--text-mid); list-style: none;
+  }
+  .methodology summary::-webkit-details-marker { display: none; }
+  .methodology summary::before { content: "+ "; color: var(--accent); }
+  .methodology[open] summary::before { content: "– "; }
+  .methodology-body { font-size: 13px; color: var(--text-mid); line-height: 1.75; margin-top: 16px; max-width: 720px; }
+  .methodology-body p { margin: 0 0 12px; }
+  .methodology-body code { font-family: 'IBM Plex Mono', monospace; background: var(--ground-card); padding: 1px 5px; border-radius: 3px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">Urban Heat Intervention Optimizer — Phoenix, AZ pilot</div>
+    <h1>Where should the city spend its cooling budget?</h1>
+    <div class="sub">FortyGuard supplies hyperlocal heat intelligence. This tool turns it into a decision: which sites, which intervention, and why — validated against real measured data across 29 Phoenix locations.</div>
+    <div class="stat-row">
+      <div class="stat"><div class="n">n = 29</div><div class="l">Locations sampled</div></div>
+      <div class="stat"><div class="n">R² = 0.61</div><div class="l">Model fit (LOOCV)</div></div>
+      <div class="stat"><div class="n">±0.25°C</div><div class="l">Cross-validated error</div></div>
+      <div class="stat"><div class="n">3</div><div class="l">Intervention types modeled</div></div>
+    </div>
+  </header>
+
+  <div class="control-panel">
+    <div class="control-panel-top">
+      <div>
+        <div class="budget-label">Annual cooling budget</div>
+        <div class="budget-value mono" id="budgetDisplay">$2,000,000</div>
+      </div>
+      <div style="font-size:12px; color:var(--text-mid); max-width:280px; text-align:right;">
+        Drag to see how allocation changes at different funding levels.
+      </div>
+    </div>
+    <input type="range" id="budgetSlider" min="200000" max="6000000" step="100000" value="2000000">
+    <div class="ledger" id="ledgerBar"></div>
+    <div class="ledger-legend">
+      <span><span class="swatch" style="background:#3F7A68"></span>Trees &amp; pocket green</span>
+      <span><span class="swatch" style="background:#B0743F"></span>Cool roofs</span>
+      <span><span class="swatch" style="background:#2E5C66"></span>Shade structures</span>
+    </div>
+  </div>
+
+  <div class="map-section">
+    <div class="map-section-top">
+      <div class="map-title">Where the sites are</div>
+      <div class="map-desc">Color = current heat risk relative to city average. Outlined markers = funded at this budget.</div>
+    </div>
+    <div id="mapCanvas"></div>
+    <div class="map-legend">
+      <div class="scale"><span>Cooler</span><span class="scale-bar"></span><span>Hotter</span></div>
+      <div class="scale"><span class="ring-sample"></span><span>Funded project</span></div>
+    </div>
+  </div>
+
+  <div class="compare-grid">
+    <div class="compare-card naive">
+      <div class="compare-tag naive">Baseline</div>
+      <div class="compare-title">Prioritize the hottest, spend it all on greening</div>
+      <div class="compare-desc">Ranks locations by raw measured temperature and always funds a standard greening project — no cost-effectiveness check.</div>
+      <div class="big-metric"><span class="n mono" id="naiveBenefit">–</span><span class="u">°C total reduction</span></div>
+      <div class="compare-sub-metrics">
+        <span id="naiveProjects">– projects</span>
+        <span id="naiveSpent">$– spent</span>
+      </div>
+    </div>
+    <div class="compare-card ai">
+      <div class="compare-tag ai">AI + Optimization</div>
+      <div class="compare-title">Rank by weather-controlled heat risk, allocate by cost-effectiveness</div>
+      <div class="compare-desc">Controls for the day each location was measured, picks whichever intervention type is most cost-effective per site.</div>
+      <div class="big-metric"><span class="n mono" id="aiBenefit">–</span><span class="u">°C total reduction</span></div>
+      <div class="compare-sub-metrics">
+        <span id="aiProjects">– projects</span>
+        <span id="aiSpent">$– spent</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="insight-callout" id="insightCallout"></div>
+
+  <div class="section-title">Funded projects — AI-optimized allocation</div>
+  <div class="section-sub">Click any location to see why it was selected, what it costs, and the modeled or assumed benefit behind the recommendation.</div>
+  <div class="loc-list" id="locList"></div>
+
+  <details class="methodology">
+    <summary>Methodology &amp; honest limitations</summary>
+    <div class="methodology-body">
+      <p><b>Data collection.</b> All temperature and elevation figures are <code>Observed</code> — pulled directly from FortyGuard's Temperature API across 29 Phoenix-metro locations on two collection days (Aug 20–21, 2026). Building, green-cover, and road coverage are <code>Derived</code> from OpenStreetMap footprints, clipped and measured offline.</p>
+      <p><b>The model.</b> Because the two collection days had different overall heat intensity, raw temperature comparisons across days were confounded. We control for this by measuring each location's temperature <i>relative to that day's city-wide average</i> ("heat anomaly"). A Linear Regression on elevation and green cover explains this anomaly with R²=0.608 (Leave-One-Out Cross-Validation, MAE=0.25°C) — a real, if modest, signal for a 29-point pilot sample.</p>
+      <p><b>Intervention benefits.</b> The <b>Trees &amp; Pocket Green</b> benefit is <code>Modeled</code> — computed directly from the regression's green-cover coefficient. <b>Cool roofs</b> and <b>shade structures</b> benefits are <code>Assumed</code> from general urban-heat mitigation literature, since building and road coverage did not show a stable relationship in our own data — we do not claim a derived coefficient we don't have.</p>
+      <p><b>Costs</b> for all interventions are <code>Assumed</code>, illustrative order-of-magnitude figures. Real deployment would use municipal procurement data.</p>
+      <p><b>Why the baseline looks so much worse.</b> The naive "hottest first" baseline is measurably hurt by exactly the day-confound we identified: several of the highest raw-temperature readings came from the second, hotter collection day — not from a location being structurally worse. Ranking by weather-adjusted heat anomaly, and by cost-effectiveness rather than raw temperature, is precisely what corrects for that.</p>
+      <p><b>What this is not.</b> This is a 29-location pilot, not a validated citywide model. The optimizer uses a simple greedy allocation (highest cost-effectiveness first), not a formal integer program — appropriate for this scale, but a production system would benefit from proper constrained optimization.</p>
+    </div>
+  </details>
+
+</div>
+
+<script>
+const DATA = {"locations": [{"location": "Downtown Core", "day": "Aug20", "tcm_mean": 34.902, "persist_mean": 16.75, "building_pct": 21.617047, "green_pct": 4.090143, "road_pct": 37.194979, "elevation_m": 344.0, "lat": 33.4484, "lon": -112.074, "tcm_anomaly": 0.25, "persist_reliable": true}, {"location": "Encanto Park", "day": "Aug20", "tcm_mean": 34.956, "persist_mean": 16.0, "building_pct": 9.108801, "green_pct": 43.224818, "road_pct": 25.282051, "elevation_m": 333.0, "lat": 33.472, "lon": -112.0885, "tcm_anomaly": 0.304, "persist_reliable": true}, {"location": "South Mountain", "day": "Aug20", "tcm_mean": 34.579, "persist_mean": 17.15, "building_pct": 11.559088, "green_pct": 0.069, "road_pct": 22.713063, "elevation_m": 354.0, "lat": 33.38, "lon": -112.07, "tcm_anomaly": -0.073, "persist_reliable": true}, {"location": "Arcadia", "day": "Aug20", "tcm_mean": 34.515, "persist_mean": 16.0, "building_pct": 22.160745, "green_pct": 0.884785, "road_pct": 27.087976, "elevation_m": 376.0, "lat": 33.5, "lon": -111.995, "tcm_anomaly": -0.137, "persist_reliable": true}, {"location": "Sky Harbor", "day": "Aug20", "tcm_mean": 34.768, "persist_mean": 16.94, "building_pct": 7.815095, "green_pct": 7.405763, "road_pct": 12.705712, "elevation_m": 343.0, "lat": 33.434, "lon": -112.008, "tcm_anomaly": 0.116, "persist_reliable": true}, {"location": "Camelback East", "day": "Aug20", "tcm_mean": 34.839, "persist_mean": 16.04, "building_pct": 22.281792, "green_pct": 0.0, "road_pct": 29.580831, "elevation_m": 355.0, "lat": 33.509, "lon": -112.035, "tcm_anomaly": 0.187, "persist_reliable": true}, {"location": "Maryvale", "day": "Aug20", "tcm_mean": 34.924, "persist_mean": 16.17, "building_pct": 22.155453, "green_pct": 0.010862, "road_pct": 21.359237, "elevation_m": 332.0, "lat": 33.477, "lon": -112.167, "tcm_anomaly": 0.272, "persist_reliable": true}, {"location": "Papago Park", "day": "Aug20", "tcm_mean": 34.007, "persist_mean": 16.0, "building_pct": 1.121347, "green_pct": 98.896758, "road_pct": 18.825543, "elevation_m": 394.0, "lat": 33.461, "lon": -111.947, "tcm_anomaly": -0.645, "persist_reliable": true}, {"location": "Ahwatukee", "day": "Aug20", "tcm_mean": 34.77, "persist_mean": 18.0, "building_pct": 21.7, "green_pct": 0.0, "road_pct": 11.1, "elevation_m": 388.0, "lat": 33.34, "lon": -111.98, "tcm_anomaly": 0.118, "persist_reliable": true}, {"location": "Laveen", "day": "Aug20", "tcm_mean": 34.7, "persist_mean": 16.7, "building_pct": 17.8, "green_pct": 2.8, "road_pct": 14.5, "elevation_m": 309.0, "lat": 33.389, "lon": -112.168, "tcm_anomaly": 0.048, "persist_reliable": true}, {"location": "Sunnyslope", "day": "Aug20", "tcm_mean": 34.66, "persist_mean": 17.0, "building_pct": 22.2, "green_pct": 0.3, "road_pct": 23.7, "elevation_m": 376.0, "lat": 33.558, "lon": -112.073, "tcm_anomaly": 0.008, "persist_reliable": true}, {"location": "Deer Valley", "day": "Aug20", "tcm_mean": 34.3, "persist_mean": 17.0, "building_pct": 7.8, "green_pct": 0.0, "road_pct": 8.6, "elevation_m": 445.0, "lat": 33.68, "lon": -112.073, "tcm_anomaly": -0.352, "persist_reliable": true}, {"location": "Glendale", "day": "Aug20", "tcm_mean": 34.6, "persist_mean": 16.0, "building_pct": 16.7, "green_pct": 1.9, "road_pct": 24.7, "elevation_m": 350.0, "lat": 33.5387, "lon": -112.1859, "tcm_anomaly": -0.052, "persist_reliable": true}, {"location": "Peoria", "day": "Aug20", "tcm_mean": 35.01, "persist_mean": 16.0, "building_pct": 13.0, "green_pct": 1.4, "road_pct": 30.9, "elevation_m": 348.0, "lat": 33.5806, "lon": -112.2374, "tcm_anomaly": 0.358, "persist_reliable": true}, {"location": "Chandler", "day": "Aug20", "tcm_mean": 35.13, "persist_mean": 16.0, "building_pct": 18.8, "green_pct": 5.0, "road_pct": 34.0, "elevation_m": 370.0, "lat": 33.3062, "lon": -111.8413, "tcm_anomaly": 0.478, "persist_reliable": true}, {"location": "Mesa", "day": "Aug20", "tcm_mean": 34.85, "persist_mean": 18.0, "building_pct": 22.7, "green_pct": 2.0, "road_pct": 33.4, "elevation_m": 379.0, "lat": 33.4152, "lon": -111.8315, "tcm_anomaly": 0.198, "persist_reliable": true}, {"location": "Tempe/ASU", "day": "Aug20", "tcm_mean": 34.14, "persist_mean": 16.22, "building_pct": 22.7, "green_pct": 6.2, "road_pct": 33.2, "elevation_m": 360.0, "lat": 33.4242, "lon": -111.9281, "tcm_anomaly": -0.512, "persist_reliable": true}, {"location": "Scottsdale Old Town", "day": "Aug20", "tcm_mean": 33.93, "persist_mean": 16.0, "building_pct": 26.6, "green_pct": 7.2, "road_pct": 46.9, "elevation_m": 387.0, "lat": 33.4942, "lon": -111.9261, "tcm_anomaly": -0.722, "persist_reliable": true}, {"location": "West Valley Industrial", "day": "Aug20", "tcm_mean": 34.8, "persist_mean": 17.0, "building_pct": 12.9, "green_pct": 2.2, "road_pct": 11.2, "elevation_m": 311.0, "lat": 33.455, "lon": -112.245, "tcm_anomaly": 0.148, "persist_reliable": true}, {"location": "Cave Creek", "day": "Aug21", "tcm_mean": 35.53, "persist_mean": 21.44, "building_pct": 7.8, "green_pct": 5.2, "road_pct": 12.7, "elevation_m": 653.0, "lat": 33.8333, "lon": -111.95, "tcm_anomaly": -1.71, "persist_reliable": false}, {"location": "Fountain Hills", "day": "Aug21", "tcm_mean": 37.11, "persist_mean": 24.0, "building_pct": 2.0, "green_pct": 0.4, "road_pct": 14.5, "elevation_m": 490.0, "lat": 33.6117, "lon": -111.7175, "tcm_anomaly": -0.13, "persist_reliable": false}, {"location": "Litchfield Park", "day": "Aug21", "tcm_mean": 37.89, "persist_mean": 24.0, "building_pct": 17.2, "green_pct": 6.9, "road_pct": 25.9, "elevation_m": 315.0, "lat": 33.4928, "lon": -112.3585, "tcm_anomaly": 0.65, "persist_reliable": false}, {"location": "Tolleson", "day": "Aug21", "tcm_mean": 37.75, "persist_mean": 24.0, "building_pct": 16.8, "green_pct": 0.8, "road_pct": 19.0, "elevation_m": 310.0, "lat": 33.45, "lon": -112.2589, "tcm_anomaly": 0.51, "persist_reliable": false}, {"location": "Avondale", "day": "Aug21", "tcm_mean": 37.73, "persist_mean": 24.0, "building_pct": 17.4, "green_pct": 1.5, "road_pct": 21.7, "elevation_m": 297.0, "lat": 33.4356, "lon": -112.3496, "tcm_anomaly": 0.49, "persist_reliable": false}, {"location": "Goodyear", "day": "Aug21", "tcm_mean": 37.68, "persist_mean": 24.0, "building_pct": 20.8, "green_pct": 0.5, "road_pct": 23.6, "elevation_m": 295.0, "lat": 33.4353, "lon": -112.3576, "tcm_anomaly": 0.44, "persist_reliable": false}, {"location": "Paradise Valley", "day": "Aug21", "tcm_mean": 37.35, "persist_mean": 24.0, "building_pct": 9.8, "green_pct": 1.3, "road_pct": 15.0, "elevation_m": 414.0, "lat": 33.5312, "lon": -111.9647, "tcm_anomaly": 0.11, "persist_reliable": false}, {"location": "Guadalupe", "day": "Aug21", "tcm_mean": 37.76, "persist_mean": 24.0, "building_pct": 15.8, "green_pct": 2.9, "road_pct": 32.2, "elevation_m": 373.0, "lat": 33.3706, "lon": -111.9578, "tcm_anomaly": 0.52, "persist_reliable": false}, {"location": "Anthem", "day": "Aug21", "tcm_mean": 36.62, "persist_mean": 24.0, "building_pct": 11.0, "green_pct": 2.7, "road_pct": 15.3, "elevation_m": 565.0, "lat": 33.8656, "lon": -112.1503, "tcm_anomaly": -0.62, "persist_reliable": false}, {"location": "Gilbert", "day": "Aug21", "tcm_mean": 36.98, "persist_mean": 24.0, "building_pct": 16.8, "green_pct": 4.5, "road_pct": 25.6, "elevation_m": 377.0, "lat": 33.3528, "lon": -111.789, "tcm_anomaly": -0.26, "persist_reliable": false}], "candidates": [{"location": "Downtown Core", "lat": 33.4484, "lon": -112.074, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.25, "elevation_m": 344.0, "green_pct": 4.1, "building_pct": 21.6, "road_pct": 37.2, "persist_hrs": 16.75, "persist_reliable": true}, {"location": "Downtown Core", "lat": 33.4484, "lon": -112.074, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0324, "cost": 123200.0, "cost_effectiveness": 0.263, "current_anomaly_c": 0.25, "elevation_m": 344.0, "green_pct": 4.1, "building_pct": 21.6, "road_pct": 37.2, "persist_hrs": 16.75, "persist_reliable": true}, {"location": "Downtown Core", "lat": 33.4484, "lon": -112.074, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0446, "cost": 87200.0, "cost_effectiveness": 0.5115, "current_anomaly_c": 0.25, "elevation_m": 344.0, "green_pct": 4.1, "building_pct": 21.6, "road_pct": 37.2, "persist_hrs": 16.75, "persist_reliable": true}, {"location": "Encanto Park", "lat": 33.472, "lon": -112.0885, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.304, "elevation_m": 333.0, "green_pct": 43.2, "building_pct": 9.1, "road_pct": 25.3, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Encanto Park", "lat": 33.472, "lon": -112.0885, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0137, "cost": 98200.0, "cost_effectiveness": 0.1395, "current_anomaly_c": 0.304, "elevation_m": 333.0, "green_pct": 43.2, "building_pct": 9.1, "road_pct": 25.3, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Encanto Park", "lat": 33.472, "lon": -112.0885, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0303, "cost": 75300.0, "cost_effectiveness": 0.4024, "current_anomaly_c": 0.304, "elevation_m": 333.0, "green_pct": 43.2, "building_pct": 9.1, "road_pct": 25.3, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "South Mountain", "lat": 33.38, "lon": -112.07, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.073, "elevation_m": 354.0, "green_pct": 0.1, "building_pct": 11.6, "road_pct": 22.7, "persist_hrs": 17.15, "persist_reliable": true}, {"location": "South Mountain", "lat": 33.38, "lon": -112.07, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0173, "cost": 103100.0, "cost_effectiveness": 0.1678, "current_anomaly_c": -0.073, "elevation_m": 354.0, "green_pct": 0.1, "building_pct": 11.6, "road_pct": 22.7, "persist_hrs": 17.15, "persist_reliable": true}, {"location": "South Mountain", "lat": 33.38, "lon": -112.07, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0273, "cost": 72700.0, "cost_effectiveness": 0.3755, "current_anomaly_c": -0.073, "elevation_m": 354.0, "green_pct": 0.1, "building_pct": 11.6, "road_pct": 22.7, "persist_hrs": 17.15, "persist_reliable": true}, {"location": "Arcadia", "lat": 33.5, "lon": -111.995, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.137, "elevation_m": 376.0, "green_pct": 0.9, "building_pct": 22.2, "road_pct": 27.1, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Arcadia", "lat": 33.5, "lon": -111.995, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0332, "cost": 124300.0, "cost_effectiveness": 0.2671, "current_anomaly_c": -0.137, "elevation_m": 376.0, "green_pct": 0.9, "building_pct": 22.2, "road_pct": 27.1, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Arcadia", "lat": 33.5, "lon": -111.995, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0325, "cost": 77100.0, "cost_effectiveness": 0.4215, "current_anomaly_c": -0.137, "elevation_m": 376.0, "green_pct": 0.9, "building_pct": 22.2, "road_pct": 27.1, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Sky Harbor", "lat": 33.434, "lon": -112.008, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.116, "elevation_m": 343.0, "green_pct": 7.4, "building_pct": 7.8, "road_pct": 12.7, "persist_hrs": 16.94, "persist_reliable": true}, {"location": "Sky Harbor", "lat": 33.434, "lon": -112.008, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0117, "cost": 95600.0, "cost_effectiveness": 0.1224, "current_anomaly_c": 0.116, "elevation_m": 343.0, "green_pct": 7.4, "building_pct": 7.8, "road_pct": 12.7, "persist_hrs": 16.94, "persist_reliable": true}, {"location": "Sky Harbor", "lat": 33.434, "lon": -112.008, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0152, "cost": 62700.0, "cost_effectiveness": 0.2424, "current_anomaly_c": 0.116, "elevation_m": 343.0, "green_pct": 7.4, "building_pct": 7.8, "road_pct": 12.7, "persist_hrs": 16.94, "persist_reliable": true}, {"location": "Camelback East", "lat": 33.509, "lon": -112.035, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.187, "elevation_m": 355.0, "green_pct": 0.0, "building_pct": 22.3, "road_pct": 29.6, "persist_hrs": 16.04, "persist_reliable": true}, {"location": "Camelback East", "lat": 33.509, "lon": -112.035, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0334, "cost": 124600.0, "cost_effectiveness": 0.2681, "current_anomaly_c": 0.187, "elevation_m": 355.0, "green_pct": 0.0, "building_pct": 22.3, "road_pct": 29.6, "persist_hrs": 16.04, "persist_reliable": true}, {"location": "Camelback East", "lat": 33.509, "lon": -112.035, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0355, "cost": 79600.0, "cost_effectiveness": 0.446, "current_anomaly_c": 0.187, "elevation_m": 355.0, "green_pct": 0.0, "building_pct": 22.3, "road_pct": 29.6, "persist_hrs": 16.04, "persist_reliable": true}, {"location": "Maryvale", "lat": 33.477, "lon": -112.167, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.272, "elevation_m": 332.0, "green_pct": 0.0, "building_pct": 22.2, "road_pct": 21.4, "persist_hrs": 16.17, "persist_reliable": true}, {"location": "Maryvale", "lat": 33.477, "lon": -112.167, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0332, "cost": 124300.0, "cost_effectiveness": 0.2671, "current_anomaly_c": 0.272, "elevation_m": 332.0, "green_pct": 0.0, "building_pct": 22.2, "road_pct": 21.4, "persist_hrs": 16.17, "persist_reliable": true}, {"location": "Maryvale", "lat": 33.477, "lon": -112.167, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0256, "cost": 71400.0, "cost_effectiveness": 0.3585, "current_anomaly_c": 0.272, "elevation_m": 332.0, "green_pct": 0.0, "building_pct": 22.2, "road_pct": 21.4, "persist_hrs": 16.17, "persist_reliable": true}, {"location": "Papago Park", "lat": 33.461, "lon": -111.947, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0049, "cost": 22100.0, "cost_effectiveness": 0.2217, "current_anomaly_c": -0.645, "elevation_m": 394.0, "green_pct": 98.9, "building_pct": 1.1, "road_pct": 18.8, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Papago Park", "lat": 33.461, "lon": -111.947, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0017, "cost": 82200.0, "cost_effectiveness": 0.0207, "current_anomaly_c": -0.645, "elevation_m": 394.0, "green_pct": 98.9, "building_pct": 1.1, "road_pct": 18.8, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Papago Park", "lat": 33.461, "lon": -111.947, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0226, "cost": 68800.0, "cost_effectiveness": 0.3285, "current_anomaly_c": -0.645, "elevation_m": 394.0, "green_pct": 98.9, "building_pct": 1.1, "road_pct": 18.8, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Ahwatukee", "lat": 33.34, "lon": -111.98, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.118, "elevation_m": 388.0, "green_pct": 0.0, "building_pct": 21.7, "road_pct": 11.1, "persist_hrs": 18.0, "persist_reliable": true}, {"location": "Ahwatukee", "lat": 33.34, "lon": -111.98, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0326, "cost": 123400.0, "cost_effectiveness": 0.2642, "current_anomaly_c": 0.118, "elevation_m": 388.0, "green_pct": 0.0, "building_pct": 21.7, "road_pct": 11.1, "persist_hrs": 18.0, "persist_reliable": true}, {"location": "Ahwatukee", "lat": 33.34, "lon": -111.98, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0133, "cost": 61100.0, "cost_effectiveness": 0.2177, "current_anomaly_c": 0.118, "elevation_m": 388.0, "green_pct": 0.0, "building_pct": 21.7, "road_pct": 11.1, "persist_hrs": 18.0, "persist_reliable": true}, {"location": "Laveen", "lat": 33.389, "lon": -112.168, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.048, "elevation_m": 309.0, "green_pct": 2.8, "building_pct": 17.8, "road_pct": 14.5, "persist_hrs": 16.7, "persist_reliable": true}, {"location": "Laveen", "lat": 33.389, "lon": -112.168, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0267, "cost": 115600.0, "cost_effectiveness": 0.231, "current_anomaly_c": 0.048, "elevation_m": 309.0, "green_pct": 2.8, "building_pct": 17.8, "road_pct": 14.5, "persist_hrs": 16.7, "persist_reliable": true}, {"location": "Laveen", "lat": 33.389, "lon": -112.168, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0174, "cost": 64500.0, "cost_effectiveness": 0.2698, "current_anomaly_c": 0.048, "elevation_m": 309.0, "green_pct": 2.8, "building_pct": 17.8, "road_pct": 14.5, "persist_hrs": 16.7, "persist_reliable": true}, {"location": "Sunnyslope", "lat": 33.558, "lon": -112.073, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.008, "elevation_m": 376.0, "green_pct": 0.3, "building_pct": 22.2, "road_pct": 23.7, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Sunnyslope", "lat": 33.558, "lon": -112.073, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0333, "cost": 124400.0, "cost_effectiveness": 0.2677, "current_anomaly_c": 0.008, "elevation_m": 376.0, "green_pct": 0.3, "building_pct": 22.2, "road_pct": 23.7, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Sunnyslope", "lat": 33.558, "lon": -112.073, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0284, "cost": 73700.0, "cost_effectiveness": 0.3853, "current_anomaly_c": 0.008, "elevation_m": 376.0, "green_pct": 0.3, "building_pct": 22.2, "road_pct": 23.7, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Deer Valley", "lat": 33.68, "lon": -112.073, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.352, "elevation_m": 445.0, "green_pct": 0.0, "building_pct": 7.8, "road_pct": 8.6, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Deer Valley", "lat": 33.68, "lon": -112.073, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0117, "cost": 95600.0, "cost_effectiveness": 0.1224, "current_anomaly_c": -0.352, "elevation_m": 445.0, "green_pct": 0.0, "building_pct": 7.8, "road_pct": 8.6, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Deer Valley", "lat": 33.68, "lon": -112.073, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0103, "cost": 58600.0, "cost_effectiveness": 0.1758, "current_anomaly_c": -0.352, "elevation_m": 445.0, "green_pct": 0.0, "building_pct": 7.8, "road_pct": 8.6, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Glendale", "lat": 33.5387, "lon": -112.1859, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.052, "elevation_m": 350.0, "green_pct": 1.9, "building_pct": 16.7, "road_pct": 24.7, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Glendale", "lat": 33.5387, "lon": -112.1859, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.025, "cost": 113400.0, "cost_effectiveness": 0.2205, "current_anomaly_c": -0.052, "elevation_m": 350.0, "green_pct": 1.9, "building_pct": 16.7, "road_pct": 24.7, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Glendale", "lat": 33.5387, "lon": -112.1859, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0296, "cost": 74700.0, "cost_effectiveness": 0.3963, "current_anomaly_c": -0.052, "elevation_m": 350.0, "green_pct": 1.9, "building_pct": 16.7, "road_pct": 24.7, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Peoria", "lat": 33.5806, "lon": -112.2374, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.358, "elevation_m": 348.0, "green_pct": 1.4, "building_pct": 13.0, "road_pct": 30.9, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Peoria", "lat": 33.5806, "lon": -112.2374, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0195, "cost": 106000.0, "cost_effectiveness": 0.184, "current_anomaly_c": 0.358, "elevation_m": 348.0, "green_pct": 1.4, "building_pct": 13.0, "road_pct": 30.9, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Peoria", "lat": 33.5806, "lon": -112.2374, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0371, "cost": 80900.0, "cost_effectiveness": 0.4586, "current_anomaly_c": 0.358, "elevation_m": 348.0, "green_pct": 1.4, "building_pct": 13.0, "road_pct": 30.9, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Chandler", "lat": 33.3062, "lon": -111.8413, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.478, "elevation_m": 370.0, "green_pct": 5.0, "building_pct": 18.8, "road_pct": 34.0, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Chandler", "lat": 33.3062, "lon": -111.8413, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0282, "cost": 117600.0, "cost_effectiveness": 0.2398, "current_anomaly_c": 0.478, "elevation_m": 370.0, "green_pct": 5.0, "building_pct": 18.8, "road_pct": 34.0, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Chandler", "lat": 33.3062, "lon": -111.8413, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0408, "cost": 84000.0, "cost_effectiveness": 0.4857, "current_anomaly_c": 0.478, "elevation_m": 370.0, "green_pct": 5.0, "building_pct": 18.8, "road_pct": 34.0, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Mesa", "lat": 33.4152, "lon": -111.8315, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.198, "elevation_m": 379.0, "green_pct": 2.0, "building_pct": 22.7, "road_pct": 33.4, "persist_hrs": 18.0, "persist_reliable": true}, {"location": "Mesa", "lat": 33.4152, "lon": -111.8315, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.034, "cost": 125400.0, "cost_effectiveness": 0.2711, "current_anomaly_c": 0.198, "elevation_m": 379.0, "green_pct": 2.0, "building_pct": 22.7, "road_pct": 33.4, "persist_hrs": 18.0, "persist_reliable": true}, {"location": "Mesa", "lat": 33.4152, "lon": -111.8315, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0401, "cost": 83400.0, "cost_effectiveness": 0.4808, "current_anomaly_c": 0.198, "elevation_m": 379.0, "green_pct": 2.0, "building_pct": 22.7, "road_pct": 33.4, "persist_hrs": 18.0, "persist_reliable": true}, {"location": "Tempe/ASU", "lat": 33.4242, "lon": -111.9281, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.512, "elevation_m": 360.0, "green_pct": 6.2, "building_pct": 22.7, "road_pct": 33.2, "persist_hrs": 16.22, "persist_reliable": true}, {"location": "Tempe/ASU", "lat": 33.4242, "lon": -111.9281, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.034, "cost": 125400.0, "cost_effectiveness": 0.2711, "current_anomaly_c": -0.512, "elevation_m": 360.0, "green_pct": 6.2, "building_pct": 22.7, "road_pct": 33.2, "persist_hrs": 16.22, "persist_reliable": true}, {"location": "Tempe/ASU", "lat": 33.4242, "lon": -111.9281, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0398, "cost": 83200.0, "cost_effectiveness": 0.4784, "current_anomaly_c": -0.512, "elevation_m": 360.0, "green_pct": 6.2, "building_pct": 22.7, "road_pct": 33.2, "persist_hrs": 16.22, "persist_reliable": true}, {"location": "Scottsdale Old Town", "lat": 33.4942, "lon": -111.9261, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.722, "elevation_m": 387.0, "green_pct": 7.2, "building_pct": 26.6, "road_pct": 46.9, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Scottsdale Old Town", "lat": 33.4942, "lon": -111.9261, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0399, "cost": 133200.0, "cost_effectiveness": 0.2995, "current_anomaly_c": -0.722, "elevation_m": 387.0, "green_pct": 7.2, "building_pct": 26.6, "road_pct": 46.9, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "Scottsdale Old Town", "lat": 33.4942, "lon": -111.9261, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0563, "cost": 96900.0, "cost_effectiveness": 0.581, "current_anomaly_c": -0.722, "elevation_m": 387.0, "green_pct": 7.2, "building_pct": 26.6, "road_pct": 46.9, "persist_hrs": 16.0, "persist_reliable": true}, {"location": "West Valley Industrial", "lat": 33.455, "lon": -112.245, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.148, "elevation_m": 311.0, "green_pct": 2.2, "building_pct": 12.9, "road_pct": 11.2, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "West Valley Industrial", "lat": 33.455, "lon": -112.245, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0194, "cost": 105800.0, "cost_effectiveness": 0.1834, "current_anomaly_c": 0.148, "elevation_m": 311.0, "green_pct": 2.2, "building_pct": 12.9, "road_pct": 11.2, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "West Valley Industrial", "lat": 33.455, "lon": -112.245, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0134, "cost": 61200.0, "cost_effectiveness": 0.219, "current_anomaly_c": 0.148, "elevation_m": 311.0, "green_pct": 2.2, "building_pct": 12.9, "road_pct": 11.2, "persist_hrs": 17.0, "persist_reliable": true}, {"location": "Cave Creek", "lat": 33.8333, "lon": -111.95, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -1.71, "elevation_m": 653.0, "green_pct": 5.2, "building_pct": 7.8, "road_pct": 12.7, "persist_hrs": 21.44, "persist_reliable": false}, {"location": "Cave Creek", "lat": 33.8333, "lon": -111.95, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0117, "cost": 95600.0, "cost_effectiveness": 0.1224, "current_anomaly_c": -1.71, "elevation_m": 653.0, "green_pct": 5.2, "building_pct": 7.8, "road_pct": 12.7, "persist_hrs": 21.44, "persist_reliable": false}, {"location": "Cave Creek", "lat": 33.8333, "lon": -111.95, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0152, "cost": 62700.0, "cost_effectiveness": 0.2424, "current_anomaly_c": -1.71, "elevation_m": 653.0, "green_pct": 5.2, "building_pct": 7.8, "road_pct": 12.7, "persist_hrs": 21.44, "persist_reliable": false}, {"location": "Fountain Hills", "lat": 33.6117, "lon": -111.7175, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.13, "elevation_m": 490.0, "green_pct": 0.4, "building_pct": 2.0, "road_pct": 14.5, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Fountain Hills", "lat": 33.6117, "lon": -111.7175, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.003, "cost": 84000.0, "cost_effectiveness": 0.0357, "current_anomaly_c": -0.13, "elevation_m": 490.0, "green_pct": 0.4, "building_pct": 2.0, "road_pct": 14.5, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Fountain Hills", "lat": 33.6117, "lon": -111.7175, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0174, "cost": 64500.0, "cost_effectiveness": 0.2698, "current_anomaly_c": -0.13, "elevation_m": 490.0, "green_pct": 0.4, "building_pct": 2.0, "road_pct": 14.5, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Litchfield Park", "lat": 33.4928, "lon": -112.3585, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.65, "elevation_m": 315.0, "green_pct": 6.9, "building_pct": 17.2, "road_pct": 25.9, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Litchfield Park", "lat": 33.4928, "lon": -112.3585, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0258, "cost": 114400.0, "cost_effectiveness": 0.2255, "current_anomaly_c": 0.65, "elevation_m": 315.0, "green_pct": 6.9, "building_pct": 17.2, "road_pct": 25.9, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Litchfield Park", "lat": 33.4928, "lon": -112.3585, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0311, "cost": 75900.0, "cost_effectiveness": 0.4097, "current_anomaly_c": 0.65, "elevation_m": 315.0, "green_pct": 6.9, "building_pct": 17.2, "road_pct": 25.9, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Tolleson", "lat": 33.45, "lon": -112.2589, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.51, "elevation_m": 310.0, "green_pct": 0.8, "building_pct": 16.8, "road_pct": 19.0, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Tolleson", "lat": 33.45, "lon": -112.2589, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0252, "cost": 113600.0, "cost_effectiveness": 0.2218, "current_anomaly_c": 0.51, "elevation_m": 310.0, "green_pct": 0.8, "building_pct": 16.8, "road_pct": 19.0, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Tolleson", "lat": 33.45, "lon": -112.2589, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0228, "cost": 69000.0, "cost_effectiveness": 0.3304, "current_anomaly_c": 0.51, "elevation_m": 310.0, "green_pct": 0.8, "building_pct": 16.8, "road_pct": 19.0, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Avondale", "lat": 33.4356, "lon": -112.3496, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.49, "elevation_m": 297.0, "green_pct": 1.5, "building_pct": 17.4, "road_pct": 21.7, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Avondale", "lat": 33.4356, "lon": -112.3496, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0261, "cost": 114800.0, "cost_effectiveness": 0.2274, "current_anomaly_c": 0.49, "elevation_m": 297.0, "green_pct": 1.5, "building_pct": 17.4, "road_pct": 21.7, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Avondale", "lat": 33.4356, "lon": -112.3496, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.026, "cost": 71700.0, "cost_effectiveness": 0.3626, "current_anomaly_c": 0.49, "elevation_m": 297.0, "green_pct": 1.5, "building_pct": 17.4, "road_pct": 21.7, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Goodyear", "lat": 33.4353, "lon": -112.3576, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.44, "elevation_m": 295.0, "green_pct": 0.5, "building_pct": 20.8, "road_pct": 23.6, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Goodyear", "lat": 33.4353, "lon": -112.3576, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0312, "cost": 121600.0, "cost_effectiveness": 0.2566, "current_anomaly_c": 0.44, "elevation_m": 295.0, "green_pct": 0.5, "building_pct": 20.8, "road_pct": 23.6, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Goodyear", "lat": 33.4353, "lon": -112.3576, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0283, "cost": 73600.0, "cost_effectiveness": 0.3845, "current_anomaly_c": 0.44, "elevation_m": 295.0, "green_pct": 0.5, "building_pct": 20.8, "road_pct": 23.6, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Paradise Valley", "lat": 33.5312, "lon": -111.9647, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.11, "elevation_m": 414.0, "green_pct": 1.3, "building_pct": 9.8, "road_pct": 15.0, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Paradise Valley", "lat": 33.5312, "lon": -111.9647, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0147, "cost": 99600.0, "cost_effectiveness": 0.1476, "current_anomaly_c": 0.11, "elevation_m": 414.0, "green_pct": 1.3, "building_pct": 9.8, "road_pct": 15.0, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Paradise Valley", "lat": 33.5312, "lon": -111.9647, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.018, "cost": 65000.0, "cost_effectiveness": 0.2769, "current_anomaly_c": 0.11, "elevation_m": 414.0, "green_pct": 1.3, "building_pct": 9.8, "road_pct": 15.0, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Guadalupe", "lat": 33.3706, "lon": -111.9578, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": 0.52, "elevation_m": 373.0, "green_pct": 2.9, "building_pct": 15.8, "road_pct": 32.2, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Guadalupe", "lat": 33.3706, "lon": -111.9578, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0237, "cost": 111600.0, "cost_effectiveness": 0.2124, "current_anomaly_c": 0.52, "elevation_m": 373.0, "green_pct": 2.9, "building_pct": 15.8, "road_pct": 32.2, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Guadalupe", "lat": 33.3706, "lon": -111.9578, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0386, "cost": 82200.0, "cost_effectiveness": 0.4696, "current_anomaly_c": 0.52, "elevation_m": 373.0, "green_pct": 2.9, "building_pct": 15.8, "road_pct": 32.2, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Anthem", "lat": 33.8656, "lon": -112.1503, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.62, "elevation_m": 565.0, "green_pct": 2.7, "building_pct": 11.0, "road_pct": 15.3, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Anthem", "lat": 33.8656, "lon": -112.1503, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0165, "cost": 102000.0, "cost_effectiveness": 0.1618, "current_anomaly_c": -0.62, "elevation_m": 565.0, "green_pct": 2.7, "building_pct": 11.0, "road_pct": 15.3, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Anthem", "lat": 33.8656, "lon": -112.1503, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0184, "cost": 65300.0, "cost_effectiveness": 0.2818, "current_anomaly_c": -0.62, "elevation_m": 565.0, "green_pct": 2.7, "building_pct": 11.0, "road_pct": 15.3, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Gilbert", "lat": 33.3528, "lon": -111.789, "intervention": "greening", "intervention_label": "Trees & Pocket Green Space", "provenance": "Modeled", "benefit_c": 0.0663, "cost": 300000.0, "cost_effectiveness": 0.221, "current_anomaly_c": -0.26, "elevation_m": 377.0, "green_pct": 4.5, "building_pct": 16.8, "road_pct": 25.6, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Gilbert", "lat": 33.3528, "lon": -111.789, "intervention": "cool_roof", "intervention_label": "Reflective / Cool Roofs", "provenance": "Assumed", "benefit_c": 0.0252, "cost": 113600.0, "cost_effectiveness": 0.2218, "current_anomaly_c": -0.26, "elevation_m": 377.0, "green_pct": 4.5, "building_pct": 16.8, "road_pct": 25.6, "persist_hrs": 24.0, "persist_reliable": false}, {"location": "Gilbert", "lat": 33.3528, "lon": -111.789, "intervention": "shade", "intervention_label": "Shade Structures", "provenance": "Assumed", "benefit_c": 0.0307, "cost": 75600.0, "cost_effectiveness": 0.4061, "current_anomaly_c": -0.26, "elevation_m": 377.0, "green_pct": 4.5, "building_pct": 16.8, "road_pct": 25.6, "persist_hrs": 24.0, "persist_reliable": false}], "model_info": {"n": 29, "r2": 0.608, "mae_c": 0.25, "green_coef": -0.00442, "elevation_coef": -0.0054, "method": "Linear Regression, Leave-One-Out Cross-Validation, day-controlled (fixed effects)"}};
+
+const INTERVENTION_COLORS = { greening: '#3F7A68', cool_roof: '#B0743F', shade: '#2E5C66' };
+const INTERVENTION_LABELS = { greening: 'Trees & Pocket Green', cool_roof: 'Cool Roofs', shade: 'Shade Structures' };
+
+function fmtMoney(n) {
+  return '$' + Math.round(n).toLocaleString('en-US');
+}
+
+function optimizeAI(budget) {
+  // Multiple interventions CAN be funded at the same location (e.g. trees + shade
+  // structures at one very hot site) - realistic, and avoids an artificial spending
+  // ceiling once every location has one project.
+  const sorted = [...DATA.candidates].sort((a, b) => b.cost_effectiveness - a.cost_effectiveness);
+  const funded = [];
+  let spent = 0;
+  for (const c of sorted) {
+    if (spent + c.cost <= budget) {
+      funded.push(c);
+      spent += c.cost;
+    }
+  }
+  const totalBenefit = funded.reduce((s, c) => s + c.benefit_c, 0);
+  return { funded, spent, totalBenefit };
+}
+
+function optimizeNaive(budget) {
+  const locTemp = {};
+  DATA.locations.forEach(l => locTemp[l.location] = l.tcm_mean);
+  const greeningOnly = DATA.candidates.filter(c => c.intervention === 'greening');
+  const sorted = [...greeningOnly].sort((a, b) => locTemp[b.location] - locTemp[a.location]);
+  const funded = [];
+  let spent = 0;
+  for (const c of sorted) {
+    if (spent + c.cost <= budget) {
+      funded.push(c);
+      spent += c.cost;
+    }
+  }
+  const totalBenefit = funded.reduce((s, c) => s + c.benefit_c, 0);
+  return { funded, spent, totalBenefit };
+}
+
+function render() {
+  const budget = parseInt(document.getElementById('budgetSlider').value, 10);
+  document.getElementById('budgetDisplay').textContent = fmtMoney(budget);
+
+  const ai = optimizeAI(budget);
+  const naive = optimizeNaive(budget);
+
+  const fundedLocationNames = new Set(ai.funded.map(c => c.location));
+  if (typeof updateMapFunded === 'function') updateMapFunded(fundedLocationNames);
+
+  document.getElementById('aiBenefit').textContent = ai.totalBenefit.toFixed(2);
+  document.getElementById('aiProjects').textContent = `${ai.funded.length} projects`;
+  document.getElementById('aiSpent').textContent = `${fmtMoney(ai.spent)} spent`;
+
+  document.getElementById('naiveBenefit').textContent = naive.totalBenefit.toFixed(2);
+  document.getElementById('naiveProjects').textContent = `${naive.funded.length} projects`;
+  document.getElementById('naiveSpent').textContent = `${fmtMoney(naive.spent)} spent`;
+
+  const improvement = naive.totalBenefit > 0
+    ? ((ai.totalBenefit / naive.totalBenefit - 1) * 100)
+    : null;
+  const callout = document.getElementById('insightCallout');
+  if (improvement !== null) {
+    callout.innerHTML = `At this budget, the optimized allocation achieves <span class="improvement">${improvement >= 0 ? '+' : ''}${improvement.toFixed(0)}%</span> more total cooling benefit than the naive baseline — <b>not</b> because the model is more sophisticated, but because it corrects for a specific measurable bias: naive ranking by raw temperature keeps picking locations that were simply measured on a hotter day, not locations that are structurally hotter.`;
+  } else {
+    callout.innerHTML = `Increase the budget to see a comparison — the baseline can't fund any projects yet.`;
+  }
+
+  // Ledger bar (spend breakdown by intervention type, AI allocation)
+  const ledger = document.getElementById('ledgerBar');
+  ledger.innerHTML = '';
+  const byType = { greening: 0, cool_roof: 0, shade: 0 };
+  ai.funded.forEach(c => byType[c.intervention] += c.cost);
+  const total = ai.spent || 1;
+  Object.keys(byType).forEach(type => {
+    if (byType[type] <= 0) return;
+    const seg = document.createElement('div');
+    seg.className = 'ledger-seg';
+    seg.style.width = (byType[type] / total * 100) + '%';
+    seg.style.background = INTERVENTION_COLORS[type];
+    ledger.appendChild(seg);
+  });
+
+  // Location list (AI-funded projects, ranked by cost-effectiveness)
+  const list = document.getElementById('locList');
+  list.innerHTML = '';
+  const rankedFunded = [...ai.funded].sort((a, b) => b.cost_effectiveness - a.cost_effectiveness);
+  rankedFunded.forEach((c, i) => {
+    const card = document.createElement('div');
+    card.className = 'loc-card';
+    const provBadgeClass = c.provenance === 'Modeled' ? 'modeled' : 'assumed';
+    card.innerHTML = `
+      <div class="loc-card-top">
+        <div><span class="loc-rank mono">${('0' + (i + 1)).slice(-2)}</span><span class="loc-name">${c.location}</span></div>
+        <div class="loc-meta">
+          <span class="tag">${INTERVENTION_LABELS[c.intervention]}</span>
+          <span class="mono">${fmtMoney(c.cost)}</span>
+        </div>
+      </div>
+      <div class="loc-detail">
+        <div>Predicted benefit: <b>${c.benefit_c.toFixed(3)}°C</b> reduction
+          <span class="provenance-badge ${provBadgeClass}">${c.provenance}</span>
+        </div>
+        <div style="margin-top:4px;">Current heat risk: <b>${c.current_anomaly_c >= 0 ? '+' : ''}${c.current_anomaly_c.toFixed(2)}°C</b> vs. city average that day
+          <span class="provenance-badge observed">Observed</span>
+        </div>
+        <div class="detail-grid">
+          <div class="detail-item"><div class="k">Elevation</div><div class="v">${c.elevation_m} m</div></div>
+          <div class="detail-item"><div class="k">Green cover</div><div class="v">${c.green_pct}%</div></div>
+          <div class="detail-item"><div class="k">Building cover</div><div class="v">${c.building_pct}%</div></div>
+          <div class="detail-item"><div class="k">Road cover</div><div class="v">${c.road_pct}%</div></div>
+          <div class="detail-item"><div class="k">Cost-effectiveness</div><div class="v">${c.cost_effectiveness.toFixed(2)}°C/$1M</div></div>
+          <div class="detail-item"><div class="k">Sustained heat (obs.)</div><div class="v">${c.persist_reliable ? c.persist_hrs.toFixed(1) + ' hrs' : 'saturated*'}</div></div>
+        </div>
+        ${!c.persist_reliable ? '<div style="font-size:11px; color:var(--text-low); margin-top:8px;">*Measured on a day when persistence hit the 24-hour ceiling across the region — not a reliable per-location signal that day.</div>' : ''}
+      </div>
+    `;
+    card.addEventListener('click', () => card.classList.toggle('open'));
+    list.appendChild(card);
+  });
+}
+
+document.getElementById('budgetSlider').addEventListener('input', render);
+
+// ---------- Map ----------
+let map, markersByLocation = {};
+
+function hexToRgb(hex) {
+  const v = parseInt(hex.slice(1), 16);
+  return [(v >> 16) & 255, (v >> 8) & 255, v & 255];
+}
+function toHex2(n) {
+  const s = Math.round(n).toString(16);
+  return s.length === 1 ? '0' + s : s;
+}
+function heatColor(t) {
+  const teal = hexToRgb('#3F7A68'), cream = hexToRgb('#F3EAD8'), amber = hexToRgb('#B0743F');
+  let c1, c2, lt;
+  if (t < 0.5) { c1 = teal; c2 = cream; lt = t / 0.5; } else { c1 = cream; c2 = amber; lt = (t - 0.5) / 0.5; }
+  const r = c1[0] + (c2[0] - c1[0]) * lt, g = c1[1] + (c2[1] - c1[1]) * lt, b = c1[2] + (c2[2] - c1[2]) * lt;
+  return '#' + toHex2(r) + toHex2(g) + toHex2(b);
+}
+
+function initMap() {
+  map = L.map('mapCanvas', { scrollWheelZoom: false });
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    attribution: '&copy; OpenStreetMap contributors', maxZoom: 18
+  }).addTo(map);
+
+  const anomalies = DATA.locations.map(l => l.tcm_anomaly);
+  const minA = Math.min(...anomalies), maxA = Math.max(...anomalies);
+  const bounds = [];
+
+  DATA.locations.forEach(loc => {
+    const t = (loc.tcm_anomaly - minA) / ((maxA - minA) || 1);
+    const marker = L.circleMarker([loc.lat, loc.lon], {
+      radius: 8, fillColor: heatColor(t), fillOpacity: 0.88, color: 'transparent', weight: 3
+    }).addTo(map);
+    marker.bindPopup(
+      '<div class="map-popup">' +
+      '<div class="mp-name">' + loc.location + '</div>' +
+      '<div class="mp-row"><span>Heat anomaly</span><b>' + (loc.tcm_anomaly >= 0 ? '+' : '') + loc.tcm_anomaly.toFixed(2) + '&deg;C</b></div>' +
+      '<div class="mp-row"><span>Elevation</span><b>' + loc.elevation_m + ' m</b></div>' +
+      '<div class="mp-row"><span>Green cover</span><b>' + loc.green_pct.toFixed(1) + '%</b></div>' +
+      '</div>'
+    );
+    markersByLocation[loc.location] = marker;
+    bounds.push([loc.lat, loc.lon]);
+  });
+  map.fitBounds(bounds, { padding: [24, 24] });
+}
+
+function updateMapFunded(fundedSet) {
+  Object.keys(markersByLocation).forEach(name => {
+    const marker = markersByLocation[name];
+    marker.setStyle(fundedSet.has(name) ? { color: '#2E5C66', weight: 3 } : { color: 'transparent', weight: 3 });
+  });
+}
+
+initMap();
+render();
+</script>
+</body>
+</html>
